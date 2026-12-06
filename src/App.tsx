@@ -30,14 +30,14 @@ type Summary = { total: number; matched: number; conflict: number; unmatched: nu
 type Page = { rows: FileRow[]; total: number };
 type ResultCounts = {
   all: number; second: number; minute: number; hour: number;
-  day: number; unmatched: number; conflict: number; invalid: number;
+  day: number; month: number; unmatched: number; conflict: number; invalid: number;
 };
 type Journal = { id: string; status: string; items: { status: string; error: string | null }[] };
 type OpResult = { id: string; succeeded: number; failed: number; skipped: number };
-type ResultGroup = 'all' | 'second' | 'minute' | 'hour' | 'day' | 'unmatched' | 'conflict';
+type ResultGroup = 'all' | 'second' | 'minute' | 'hour' | 'day' | 'month' | 'unmatched' | 'conflict';
 
 const emptySummary: Summary = { total: 0, matched: 0, conflict: 0, unmatched: 0, errors: 0, cancelled: false };
-const emptyCounts: ResultCounts = { all: 0, second: 0, minute: 0, hour: 0, day: 0, unmatched: 0, conflict: 0, invalid: 0 };
+const emptyCounts: ResultCounts = { all: 0, second: 0, minute: 0, hour: 0, day: 0, month: 0, unmatched: 0, conflict: 0, invalid: 0 };
 const initialSettings: Settings = { preservePreciseMtime: true, overwriteExistingExif: false, parallelWorkers: 4 };
 const navigation = [
   { id: 'scan', label: 'Scan workspace', icon: ScanSearch },
@@ -52,10 +52,11 @@ const groups: { key: ResultGroup; label: string; precision: number | null; statu
   { key: 'minute', label: 'Minute', precision: 3, status: 'all' },
   { key: 'hour', label: 'Hour', precision: 2, status: 'all' },
   { key: 'day', label: 'Day', precision: 1, status: 'all' },
+  { key: 'month', label: 'Month', precision: 0, status: 'all' },
   { key: 'unmatched', label: 'Unmatched', precision: null, status: 'unmatched' },
   { key: 'conflict', label: 'Conflicts', precision: null, status: 'conflict' },
 ];
-const precisionName: Record<number, string> = { 4: 'Second', 3: 'Minute', 2: 'Hour', 1: 'Day' };
+const precisionName: Record<number, string> = { 4: 'Second', 3: 'Minute', 2: 'Hour', 1: 'Day', 0: 'Month' };
 const statusName: Record<string, string> = {
   all: 'All statuses', matched: 'Matched', unmatched: 'Unmatched',
   conflict: 'Conflict', invalid: 'Invalid date',
@@ -203,7 +204,7 @@ export default function App() {
   useEffect(() => { if (tab === 'history') void refreshHistory(); }, [tab, refreshHistory]);
 
   const activeGroup: ResultGroup = precision === 4 ? 'second' : precision === 3 ? 'minute'
-    : precision === 2 ? 'hour' : precision === 1 ? 'day'
+    : precision === 2 ? 'hour' : precision === 1 ? 'day' : precision === 0 ? 'month'
     : status === 'unmatched' ? 'unmatched' : status === 'conflict' ? 'conflict' : 'all';
   const chooseGroup = (key: ResultGroup) => {
     const group = groups.find(g => g.key === key);
@@ -347,8 +348,8 @@ export default function App() {
           <Statistics s={summary} locale={locale}/>
           <section className="panel">
             <div className="panel-header"><h3>{t('Precision takes priority')}</h3><button className="link" onClick={() => setTab('rules')}>{t('Edit rules')} →</button></div>
-            <div className="precision-grid">{[4,3,2,1].map(p => <div className="precision" key={p}>
-              <span>{p === 4 ? 'SS' : p === 3 ? 'MM' : p === 2 ? 'HH' : 'DD'}</span>
+            <div className="precision-grid">{[4,3,2,1,0].map(p => <div className="precision" key={p}>
+              <span>{p === 4 ? 'SS' : p === 3 ? 'MM' : p === 2 ? 'HH' : p === 1 ? 'DD' : 'YYYY/MM'}</span>
               <b>{t(precisionName[p])}</b>
               <small>{t(p === 4 ? 'Highest priority' : 'Fallback')}</small>
             </div>)}</div>
@@ -365,7 +366,7 @@ export default function App() {
               <input type="checkbox" checked={settings.preservePreciseMtime} disabled={busy}
                 onChange={e => void updateSettings({ ...settings, preservePreciseMtime: e.target.checked })}/>
               <span><b>{t('Preserve more precise original modification time when it agrees')}</b>
-                <small>{t('Enabled by default. A day-level match can borrow the hours, minutes and seconds from the original file only when the day matches.')}</small>
+                <small>{t('Enabled by default. Month and day matches can borrow finer fields from the original modification time only when the known year/month or date agrees. Without refinement, month matches use the first day at noon.')}</small>
               </span>
             </label>
             <label className="setting-row">
@@ -390,7 +391,7 @@ export default function App() {
             <span className="muted"><NumberText number={rules.length} locale={locale}/> {t('rules')}</span>
             <button className="primary" onClick={() => setDraft(newRule())}><Plus size={16}/>{t('Add rule')}</button>
           </div>
-          {[4,3,2,1].map(p => <section className="panel rule-group" key={p}>
+          {[4,3,2,1,0].map(p => <section className="panel rule-group" key={p}>
             <div className="panel-header"><h3><span className="precision-tag">{t(precisionName[p])}</span> {t('Matching rules')}</h3>
               <span className="muted">{rules.filter(rule => rule.precision === p).length} {t('rules')}</span>
             </div>
@@ -399,7 +400,7 @@ export default function App() {
                 aria-label={ruleTitle(locale,rule.id,rule.name)}
                 onChange={() => void commitRules(rules.map(r => r.id === rule.id ? { ...r, enabled: !r.enabled } : r))}/>
               <div><b>{ruleTitle(locale,rule.id,rule.name)}</b>
-                <small>{t(rule.source === 'filename' ? 'Filename' : 'Directory')} · {rule.format} · {t('Priority')} {rule.priority}</small></div>
+                <small>{t(rule.source === 'filename' ? 'Filename' : rule.source === 'directory_pair' ? 'Adjacent folders' : 'Directory')} · {rule.format} · {t('Priority')} {rule.priority}</small></div>
               <button className="icon-btn" aria-label={t('Edit rules')} onClick={() => setDraft({ ...rule })}><Pencil size={16}/></button>
               <button className="icon-btn" aria-label={t('Delete this rule?')} onClick={() => {
                 if (window.confirm(t('Delete this rule?'))) void commitRules(rules.filter(r => r.id !== rule.id));
@@ -438,7 +439,7 @@ export default function App() {
               <button className="secondary" onClick={exportCsv}><Download size={16}/>{t('Export filtered CSV')}</button>
             </div>
             <div className="filter-summary">
-              <span>{t('Current filter')}: <b>{precision ? t(precisionName[precision]) : t('All precisions')}</b> · <b>{t(statusName[status])}</b></span>
+              <span>{t('Current filter')}: <b>{precision !== null ? t(precisionName[precision]) : t('All precisions')}</b> · <b>{t(statusName[status])}</b></span>
               <span><NumberText number={total} locale={locale}/> {t('items')}</span>
             </div>
           </section>
@@ -506,11 +507,11 @@ export default function App() {
           <div className="form-two">
             <label>{t('Date precision')}<select value={draft.precision}
               onChange={e => setDraft({ ...draft, precision: Number(e.target.value) })}>
-              {[4,3,2,1].map(p => <option key={p} value={p}>{t(precisionName[p])}</option>)}
+              {[4,3,2,1,0].map(p => <option key={p} value={p}>{t(precisionName[p])}</option>)}
             </select></label>
             <label>{t('Match source')}<select value={draft.source}
               onChange={e => setDraft({ ...draft, source: e.target.value })}>
-              <option value="filename">{t('Filename')}</option><option value="directory">{t('Directory')}</option>
+              <option value="filename">{t('Filename')}</option><option value="directory">{t('Directory')}</option><option value="directory_pair">{t('Adjacent folders')}</option>
             </select></label>
           </div>
           <label>{t('Regular expression (capture group named date)')}

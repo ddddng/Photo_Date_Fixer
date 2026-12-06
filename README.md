@@ -11,13 +11,16 @@ embedded **EXIF metadata**. It uses Tauri 2, React, TypeScript and Rust.
 
 ## Features
 
-- **Four-level precision:** second → minute → hour → day. More precise dates
+- **Five-level precision:** second → minute → hour → day → month. More precise dates
   always win; rules of equal precision use their explicit priorities.
 - **Built-in filename patterns:** for example `20991231-235959.png`,
-  `IMG_20200111_143025.jpg`, and folders named `YYYY-MM-DD`.
+  `IMG_20200111_143025.jpg`, folders named `YYYY-MM-DD`, and adjacent year/month folders such as
+  `Photos/2024/03/example.PNG` (month precision).
 - **Modification-time refinement:** when the original file modification time
   agrees with a matched date at its known precision, use its finer time
-  fields. This option is enabled by default.
+  fields. This option is enabled by default. A month-level match borrows the
+  day and time only if the original modification time agrees with both year
+  and month; otherwise it uses the first day of that month at 12:00:00.
 - **Preview before writing:** filter by precision, matching status and name,
   inspect all candidates, and review unmatched or conflicting files.
 - **Real EXIF writing:** writes `DateTimeOriginal`, `CreateDate`, and

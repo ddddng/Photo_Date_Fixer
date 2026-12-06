@@ -1,4 +1,4 @@
-use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone, Timelike};
+use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone, Timelike, Datelike};
 mod exif;
 use filetime::{set_file_mtime, FileTime};
 use regex::Regex;
@@ -18,8 +18,8 @@ use walkdir::WalkDir;
 struct Rule {
     id: String,
     name: String,
-    precision: u8, // 4 second, 3 minute, 2 hour, 1 day
-    source: String, // filename, directory
+    precision: u8, // 4 second, 3 minute, 2 hour, 1 day, 0 month
+    source: String, // filename, directory, directory_pair
     pattern: String,
     format: String,
     priority: i32, // smaller wins, ties with differing dates are conflicts
@@ -97,6 +97,7 @@ struct ResultCounts {
     minute: usize,
     hour: usize,
     day: usize,
+    month: usize,
     unmatched: usize,
     conflict: usize,
     invalid: usize,
@@ -174,6 +175,7 @@ fn default_rules() -> Vec<Rule> {
         ("name-days-dashed", "文件名：年月日", 1, "filename", r"(?P<date>\d{4}-\d{2}-\d{2})", "%Y-%m-%d", 10),
         ("name-days-compact", "文件名：八位日期", 1, "filename", r"(?P<date>\d{8})(?:[^\d]|$)", "%Y%m%d", 20),
         ("directory-days", "父目录：年月日", 1, "directory", r"^(?P<date>\d{4}-\d{2}-\d{2})$", "%Y-%m-%d", 30),
+        ("directory-year-month", "相邻目录：年/月", 0, "directory_pair", r"^(?P<date>[0-9]{4}/[0-9]{1,2})$", "%Y/%m", 30),
     ];
     data.into_iter().map(|(id,name,precision,source,pattern,format,priority)| Rule {
         id: id.into(), name: name.into(), precision, source: source.into(),
@@ -187,6 +189,7 @@ fn parse_date(raw: &str, fmt: &str, precision: u8) -> Option<NaiveDateTime> {
         3 => NaiveDateTime::parse_from_str(&format!("{raw}:00"), &format!("{fmt}:%S")).ok(),
         2 => NaiveDateTime::parse_from_str(&format!("{raw}:00:00"), &format!("{fmt}:%M:%S")).ok(),
         1 => NaiveDate::parse_from_str(raw, fmt).ok()?.and_hms_opt(12, 0, 0),
+        0 => NaiveDate::parse_from_str(&format!("{raw}/01"), &format!("{fmt}/%d")).ok()?.and_hms_opt(12, 0, 0),
         _ => None,
     }
 }
@@ -235,6 +238,7 @@ fn refine_with_mtime(
         return (Some(selected), false);
     };
     let same = match selected.precision {
+        0 => candidate.year() == original.year() && candidate.month() == original.month(),
         1 => candidate.date() == original.date(),
         2 => candidate.date() == original.date() && candidate.hour() == original.hour(),
         3 => candidate.date() == original.date() && candidate.hour() == original.hour() && candidate.minute() == original.minute(),
@@ -254,12 +258,22 @@ fn get_candidates(path: &Path, root: &Path, compiled: &[(Rule, Regex)]) -> Vec<C
     for (rule, re) in compiled {
         let strings: Vec<String> = if rule.source == "filename" {
             vec![filename.to_owned()]
-        } else if rule.source == "directory" {
+        } else if rule.source == "directory" || rule.source == "directory_pair" {
             let mut names = Vec::new();
             let mut ancestor = path.parent();
             while let Some(dir) = ancestor {
                 if !dir.starts_with(root) { break; }
-                if let Some(name) = dir.file_name().and_then(|s| s.to_str()) { names.push(name.to_owned()); }
+                if let Some(name) = dir.file_name().and_then(|s| s.to_str()) {
+                    if rule.source == "directory_pair" {
+                        // Use actual adjacent path components, not substrings of a path.
+                        // The selected root itself may be the month folder.
+                        if let Some(parent) = dir.parent().and_then(Path::file_name).and_then(|s| s.to_str()) {
+                            names.push(format!("{parent}/{name}"));
+                        }
+                    } else {
+                        names.push(name.to_owned());
+                    }
+                }
                 if dir == root { break; }
                 ancestor = dir.parent();
             }
@@ -287,8 +301,8 @@ fn get_candidates(path: &Path, root: &Path, compiled: &[(Rule, Regex)]) -> Vec<C
 
 fn compile_rules(rules: &[Rule]) -> Result<Vec<(Rule, Regex)>, String> {
     rules.iter().filter(|r| r.enabled).map(|rule| {
-        if !(1..=4).contains(&rule.precision) { return Err(format!("规则 {} 的精度无效", rule.name)); }
-        if !["filename", "directory"].contains(&rule.source.as_str()) {
+        if !(0..=4).contains(&rule.precision) { return Err(format!("规则 {} 的精度无效", rule.name)); }
+        if !["filename", "directory", "directory_pair"].contains(&rule.source.as_str()) {
             return Err(format!("规则 {} 的来源无效", rule.name));
         }
         let compiled = Regex::new(&rule.pattern).map_err(|e| format!("规则 {}: {e}", rule.name))?;
@@ -427,7 +441,7 @@ fn cancel_scan(state: State<'_, Arc<Runtime>>) {
 
 #[tauri::command]
 fn get_files(state: State<'_, Arc<Runtime>>, offset: usize, limit: usize, status: String, precision: Option<u8>, search: String) -> Result<Page, String> {
-    if precision.is_some_and(|p| !(1..=4).contains(&p)) { return Err("不支持的日期精度".into()); }
+    if precision.is_some_and(|p| !(0..=4).contains(&p)) { return Err("不支持的日期精度".into()); }
     let files = state.files.lock().map_err(|e| e.to_string())?;
     let needle = search.to_lowercase();
     let filtered = files.iter().filter(|row| row_matches(row, &status, precision, &needle));
@@ -446,6 +460,7 @@ fn get_result_counts(state: State<'_, Arc<Runtime>>) -> Result<ResultCounts, Str
             Some(3) => counts.minute += 1,
             Some(2) => counts.hour += 1,
             Some(1) => counts.day += 1,
+            Some(0) => counts.month += 1,
             _ => {},
         }
         match row.status.as_str() {
@@ -911,8 +926,13 @@ mod tests {
         assert!(row_matches(&row, "conflict", Some(4), "example"));
         assert!(!row_matches(&row, "matched", Some(4), ""));
         assert!(!row_matches(&row, "all", Some(1), ""));
+        row.candidates[0].precision = 0;
+        row.candidates[1].precision = 0;
+        assert!(row_matches(&row, "conflict", Some(0), ""));
+        assert!(!row_matches(&row, "all", Some(1), ""));
         row.status = "unmatched".into();
         row.candidates.clear();
+        assert!(!row_matches(&row, "all", Some(0), ""));
         assert!(row_matches(&row, "unmatched", None, ""));
         assert!(!row_matches(&row, "all", Some(4), ""));
     }
@@ -944,6 +964,67 @@ mod tests {
         assert!(yes);
         assert_eq!(v.unwrap().epoch, Some(date));
     }
+    #[test]
+    fn year_month_directories_match_with_month_precision() {
+        let compiled = compile_rules(&default_rules()).unwrap();
+        for (path, root) in [
+            ("Photos/2024/03/example.PNG", "Photos"),
+            ("Photos/2024/3/example.jpg", "Photos/2024"),
+            ("Photos/2024/03/example.png", "Photos/2024/03"),
+            ("Photos/2024/03/album/example.png", "Photos"),
+        ] {
+            let values = get_candidates(Path::new(path), Path::new(root), &compiled);
+            let (status, chosen, _) = choose_candidates(&values);
+            assert_eq!(status, "matched");
+            let chosen = chosen.unwrap();
+            assert_eq!(chosen.precision, 0);
+            assert_eq!(chosen.rule_id, "directory-year-month");
+            assert_eq!(chosen.date, "2024-03-01 12:00:00");
+        }
+        for path in [
+            "Photos/2024/00/example.png",
+            "Photos/2024/13/example.png",
+            "Photos/2024/album/03/example.png",
+            "Photos/year2024/03/example.png",
+        ] {
+            assert!(get_candidates(Path::new(path), Path::new("Photos"), &compiled).is_empty());
+        }
+        let values = get_candidates(Path::new("Photos/2024/03/20240320_143025.jpg"), Path::new("Photos"), &compiled);
+        let chosen = choose_candidates(&values).1.unwrap();
+        assert_eq!(chosen.precision, 4);
+        assert_eq!(chosen.date, "2024-03-20 14:30:25");
+        let values = get_candidates(Path::new("Photos/2024/03/2024-03-21/example.jpg"), Path::new("Photos"), &compiled);
+        assert_eq!(choose_candidates(&values).1.unwrap().precision, 1);
+        let values = get_candidates(Path::new("Photos/2024/03/2025/04/example.jpg"), Path::new("Photos"), &compiled);
+        assert_eq!(choose_candidates(&values).1.unwrap().date, "2025-04-01 12:00:00");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_year_month_path() {
+        let compiled = compile_rules(&default_rules()).unwrap();
+        let values = get_candidates(Path::new(r"\Photos\2024\03\example.PNG"), Path::new(r"\Photos"), &compiled);
+        assert_eq!(choose_candidates(&values).1.unwrap().date, "2024-03-01 12:00:00");
+    }
+
+    #[test]
+    fn month_precision_refines_only_within_same_month_and_year() {
+        let compiled = compile_rules(&default_rules()).unwrap();
+        let values = get_candidates(Path::new("Photos/2024/03/example.png"), Path::new("Photos"), &compiled);
+        let selected = choose_candidates(&values).1;
+        let stamp = |year, month, day| Local.with_ymd_and_hms(year, month, day, 13, 42, 17).single().unwrap().timestamp();
+        let (value, refined) = refine_with_mtime(selected.clone(), stamp(2024, 3, 20), 0, true);
+        assert!(refined);
+        let value = value.unwrap();
+        assert_eq!(value.precision, 0);
+        assert_eq!(value.date, "2024-03-20 13:42:17");
+        for (time, enabled) in [(stamp(2024, 4, 20), true), (stamp(2025, 3, 20), true), (stamp(2024, 3, 20), false)] {
+            let (value, refined) = refine_with_mtime(selected.clone(), time, 0, enabled);
+            assert!(!refined);
+            assert_eq!(value.unwrap().date, "2024-03-01 12:00:00");
+        }
+    }
+
     #[test]
     fn compact_hyphenated_seconds_rule() {
         let compiled = compile_rules(&default_rules()).unwrap();

@@ -42,13 +42,15 @@ const zh: Record<string, string> = {
   'Minute': '分钟级',
   'Hour': '小时级',
   'Day': '天级',
+  'Month': '月级',
+  'Adjacent folders': '相邻目录',
   'Highest priority': '最高优先级',
   'Fallback': '逐级回退',
   'Higher precision wins. Within the same precision, smaller rule priority wins. Conflicts are not modified.': '优先使用更精确的日期，同精度中数字越小越优先；冲突文件不会修改。',
   'Create and manage matching rules. Higher precision always wins.': '创建与管理匹配规则，精度更高的规则优先。',
   'EXIF and performance settings': 'EXIF 与性能设置',
   'Preserve more precise original modification time when it agrees': '日期一致时采用原修改时间中更精确的部分',
-  'Enabled by default. A day-level match can borrow the hours, minutes and seconds from the original file only when the day matches.': '默认开启。匹配到天时，仅在原修改时间日期相同的情况下采用原有时分秒。',
+  'Enabled by default. Month and day matches can borrow finer fields from the original modification time only when the known year/month or date agrees. Without refinement, month matches use the first day at noon.': '默认开启。月级或天级匹配仅在原修改时间与已知年月或日期一致时补全更精确的部分。月级未补全时使用当月 1 日中午 12 点。',
   'Allow overwriting an existing EXIF capture date': '允许覆盖已有 EXIF 拍摄时间',
   'Off by default. Existing EXIF capture dates are preserved unless you enable this option.': '默认关闭。只有开启此项才会覆盖照片中已有的 EXIF 拍摄时间。',
   'Parallel EXIF workers': 'EXIF 并行工作进程',
@@ -149,6 +151,7 @@ const zh: Record<string, string> = {
   'Filename: date': '文件名：日期',
   'Filename: compact date': '文件名：紧凑日期',
   'Parent folder: date': '父目录：日期',
+  'Adjacent folders: year/month': '相邻目录：年/月',
 };
 export function translate(locale: Locale, text: string): string {
   return locale === 'zh' ? (zh[text] ?? text) : text;
@@ -162,6 +165,7 @@ const builtins: Record<string, string> = {
   'name-days-dashed': 'Filename: date',
   'name-days-compact': 'Filename: compact date',
   'directory-days': 'Parent folder: date',
+  'directory-year-month': 'Adjacent folders: year/month',
 };
 export function ruleTitle(locale: Locale, id: string, original: string): string {
   const title = builtins[id];

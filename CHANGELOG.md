@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Support adjacent year/month folders with month-level matching, date refinement,
+  result filtering and bilingual rule editing. More precise rules still win.
+
 ## 1.1.1 — Native system-language detection
 
 - Read the system locale through Tauri's OS plugin using only locale permission.
