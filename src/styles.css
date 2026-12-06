@@ -3,7 +3,7 @@
 /* Unified results explorer */
 .filter-panel{padding:22px 22px 18px}
 .filter-help{font-size:12px;margin:7px 0 0}
-.result-groups{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:9px;margin:13px 0 20px}
+.result-groups{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:9px;margin:13px 0 20px}
 .group-chip{background:var(--panel2);border:1px solid var(--stroke);border-radius:11px;min-width:0;padding:15px 10px 13px;text-align:left;color:var(--muted);display:flex;flex-direction:column;gap:13px;transition:border-color .15s,background .15s,transform .15s}
 .group-chip span{font-size:12px;white-space:nowrap}
 .group-chip strong{font-size:22px;font-variant-numeric:tabular-nums;color:var(--text)}

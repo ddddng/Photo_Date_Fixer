@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — Month-level folder matching
 
 - Support adjacent year/month folders with month-level matching, date refinement,
   result filtering and bilingual rule editing. More precise rules still win.

@@ -317,7 +317,7 @@ export default function App() {
           {dark ? <Sun size={16}/> : <Moon size={16}/>}
           {t(dark ? 'Light mode' : 'Dark mode')}
         </button>
-        <div className="footnote">GPLv3 · VERSION 1.1.1</div>
+        <div className="footnote">GPLv3 · VERSION 1.2.0</div>
       </div>
     </aside>
 

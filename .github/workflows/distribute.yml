@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Tag for a new release (for example v0.1.1); leave blank for v1.1.1'
+        description: 'Tag for a new release (for example v1.2.0); leave blank to use package.json version'
         type: string
         required: false
 
@@ -88,8 +88,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Bundled ExifTool failed verification" }
           python scripts/verify_exiftool.py "src-tauri/resources/exiftool/exiftool.exe"
           $env:PHOTO_DATE_FIXER_TEST_EXIFTOOL = (Resolve-Path "src-tauri/resources/exiftool/exiftool.exe").Path
-          cargo test --manifest-path src-tauri/Cargo.toml persistent_session_writes_and_reads_two_generated_photos -- --nocapture
-          cargo test --manifest-path src-tauri/Cargo.toml parallel_exif_workers_write_and_restore_synthetic_photos -- --nocapture
+          cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Build portable executable and NSIS installer
@@ -143,8 +142,7 @@ jobs:
           chmod +x src-tauri/resources/exiftool/exiftool
           src-tauri/resources/exiftool/exiftool -ver
           python3 scripts/verify_exiftool.py "src-tauri/resources/exiftool/exiftool"
-          PHOTO_DATE_FIXER_TEST_EXIFTOOL="$(pwd)/src-tauri/resources/exiftool/exiftool" cargo test --manifest-path src-tauri/Cargo.toml persistent_session_writes_and_reads_two_generated_photos -- --nocapture
-          PHOTO_DATE_FIXER_TEST_EXIFTOOL="$(pwd)/src-tauri/resources/exiftool/exiftool" cargo test --manifest-path src-tauri/Cargo.toml parallel_exif_workers_write_and_restore_synthetic_photos -- --nocapture
+          PHOTO_DATE_FIXER_TEST_EXIFTOOL="$(pwd)/src-tauri/resources/exiftool/exiftool" cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
       - name: Build Linux DEB package
@@ -185,7 +183,7 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             tag="$GITHUB_REF_NAME"
           else
-            tag="${RELEASE_TAG_INPUT:-v1.1.1}"
+            tag="${RELEASE_TAG_INPUT:-v$(jq -r .version package.json)}"
           fi
           if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
             echo "Invalid release tag format"
@@ -222,7 +220,7 @@ jobs:
           test -n "$(find release-assets -maxdepth 1 -type f -name '*portable*.zip' -print -quit)"
           test -n "$(find release-assets -maxdepth 1 -type f -name '*.deb' -print -quit)"
           test -n "$(find release-assets -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
-      - name: Create prerelease and upload verified build assets
+      - name: Create release and upload verified build assets
         if: steps.gate.outputs.publish == 'true'
         shell: bash
         env:
